@@ -1,5 +1,7 @@
 """Support for Hysen thermostats."""
 
+import threading
+
 from broadlink.device import Device as broadlink_device
 from broadlink.exceptions import check_error
 from broadlink.helpers import CRC16
@@ -7,6 +9,11 @@ from broadlink.helpers import CRC16
 class HysenDevice(broadlink_device):
     def __init__ (self, host, mac, devtype, timeout):
         broadlink_device.__init__(self, host, mac, devtype, timeout)
+        # Serialises request/response exchanges. broadlink's send_packet uses
+        # "with self.lock and socket..." which does not actually acquire the
+        # lock, so concurrent callers (e.g. a status poll and a command from
+        # another thread) could interleave.
+        self._request_lock = threading.RLock()
         
     # Send a request to the device
     # Returns decrypted payload
@@ -109,7 +116,11 @@ class HysenDevice(broadlink_device):
     # The function prepends length (2 bytes) and appends CRC
     # This function is adapted from the original broadlink.climate.py code by mjg59
     def _send_request(self, input_payload):
-        crc = CRC16(bytes(input_payload))
+        with self._request_lock:
+            return self._send_request_unlocked(input_payload)
+
+    def _send_request_unlocked(self, input_payload):
+        crc = CRC16.calculate(bytes(input_payload))
                 
         # first byte is length, +2 for CRC16
         request_payload = bytearray([len(input_payload) + 2,0x00])
@@ -127,41 +138,38 @@ class HysenDevice(broadlink_device):
         # experimental check on CRC in response (first 2 bytes are len, and trailing bytes are crc)
         response_payload_len = response_payload[0]
         if response_payload_len + 2 > len(response_payload):
-            raise ValueError('hysen_response_error','first byte of response is not length')
-        crc = CRC16(response_payload[2:response_payload_len])
+            raise ValueError('hysen_response_error: first byte of response is not length')
+        crc = CRC16.calculate(response_payload[2:response_payload_len])
         if (response_payload[response_payload_len] == crc & 0xFF) and \
            (response_payload[response_payload_len+1] == (crc >> 8) & 0xFF):
             return_payload = response_payload[2:response_payload_len]
         else:
-            raise ValueError('hysen_response_error','CRC check on response failed')
+            raise ValueError('hysen_response_error: CRC check on response failed')
             
         # check if return response is right
         if (input_payload[0:2] == bytearray([0x01, 0x06])) and \
            (input_payload != return_payload):
             self.auth()
             raise ValueError(
-                'Hysen_response_error: request %s response %s',
+                'Hysen_response_error: request %s response %s' % (
                 ' '.join(format(x, '02x') for x in bytearray(input_payload)),
-                ' '.join(format(x, '02x') for x in bytearray(return_payload))
-            )
+                ' '.join(format(x, '02x') for x in bytearray(return_payload))))
         elif (input_payload[0:2] == bytearray([0x01, 0x10])) and \
              (input_payload[0:6] != return_payload):
             self.auth()
             raise ValueError(
-                'Hysen_response_error: request %s response %s',
+                'Hysen_response_error: request %s response %s' % (
                 ' '.join(format(x, '02x') for x in bytearray(input_payload)),
-                ' '.join(format(x, '02x') for x in bytearray(return_payload))
-            )
+                ' '.join(format(x, '02x') for x in bytearray(return_payload))))
         elif (input_payload[0:2] == bytearray([0x01, 0x03])) and \
              ((input_payload[0:2] != return_payload[0:2]) or \
              ((2 * input_payload[5]) != return_payload[2]) or \
              ((2 * input_payload[5]) != len(return_payload[3:]))):
             self.auth()
             raise ValueError(
-                'Hysen_response_error: request %s response %s',
+                'Hysen_response_error: request %s response %s' % (
                 ' '.join(format(x, '02x') for x in bytearray(input_payload)),
-                ' '.join(format(x, '02x') for x in bytearray(return_payload))
-            )
+                ' '.join(format(x, '02x') for x in bytearray(return_payload))))
         else:
             return return_payload
 

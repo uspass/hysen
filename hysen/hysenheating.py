@@ -261,7 +261,7 @@ class HysenHeatingDevice(hysen):
     # confirmation response:
     # payload 0x01,0x10,0x00,0x03,0x00,0x08
     def set_options(self, external_max_temp, hysteresis, max_temp, min_temp, calibration, frost_protection, poweron):
-        calibration = int(calibration * 2)
+        calibration = int(round(calibration * 2))
         # Convert to signed byte
         calibration = (0x10000 + calibration) & 0xFFFF
         calibration_MSB = (calibration >> 8) & 0xFF
@@ -461,7 +461,7 @@ class HysenHeatingDevice(hysen):
                 clock_second))
         if (clock_weekday < HYSENHEAT_WEEKDAY_MONDAY) or (clock_weekday > HYSENHEAT_WEEKDAY_SUNDAY):
             raise ValueError(
-                'Weekday (%s) has to be between 1 (Monday) and 7 (Saturday).' % ( \
+                'Weekday (%s) has to be between 1 (Monday) and 7 (Sunday).' % ( \
                 clock_weekday))
         _request = bytearray([0x01, 0x10, 0x00, 0x08, 0x00, 0x02, 0x04])
         _request.append(clock_hour)
@@ -1097,6 +1097,8 @@ class HysenHeatingDevice(hysen):
     def get_device_status(self):
         if self._authenticated is False:
             self._authenticated = self.auth()
+            # Re-read the firmware version after every (re)authentication.
+            self.fwversion = 0
         if self._authenticated:             
             if (self._sync_clock):
                 _dt = datetime.now()
@@ -1111,7 +1113,13 @@ class HysenHeatingDevice(hysen):
                             _dt.isoweekday())
                         self._is_sync_clock_done = True
             _request = bytearray([0x01, 0x03, 0x00, 0x00, 0x00, 0x17])
-            _response = self._send_request(_request)
+            try:
+                _response = self._send_request(_request)
+            except Exception:
+                # Session key may be stale (e.g. device rebooted): force a
+                # new auth() on the next call instead of failing forever.
+                self._authenticated = False
+                raise
             self.key_lock = _response[3] & 0x01
             self.manual_in_auto = (_response[4] >> 6) & 0x01
             self.valve_state =  (_response[4] >> 4) & 0x01
@@ -1163,5 +1171,8 @@ class HysenHeatingDevice(hysen):
             self.we_period2_temp = float(_response[46] / 2.0)
             self.unknown2 = _response[47]
             self.unknown3 = _response[48]
-            self.fwversion = self.get_fwversion()
+            # The firmware version only changes after a reboot (which forces a
+            # re-auth), so read it once instead of on every poll.
+            if not self.fwversion:
+                self.fwversion = self.get_fwversion()
 

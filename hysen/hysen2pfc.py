@@ -269,7 +269,7 @@ class Hysen2PipeFanCoilDevice(hysen):
     # payload 0x01,0x10,0x00,0x03,0x00,0x04
     def set_options(self, hysteresis, calibration, cooling_max_temp, cooling_min_temp, heating_max_temp, heating_min_temp, fan_control, frost_protection):
         # Truncate the fractional part to 1 digit 
-        calibration = int(calibration * 10 // 1)
+        calibration = int(round(calibration * 10))
         # Convert to signed byte
         calibration = (0x100 + calibration) & 0xFF
         _request = bytearray([0x01, 0x10, 0x00, 0x03, 0x00, 0x04, 0x08])
@@ -504,7 +504,7 @@ class Hysen2PipeFanCoilDevice(hysen):
                 clock_second))
         if (clock_weekday < HYSEN2PFC_WEEKDAY_MONDAY) or (clock_weekday > HYSEN2PFC_WEEKDAY_SUNDAY):
             raise ValueError(
-                'Weekday (%s) has to be between 1 (Monday) and 7 (Saturday).' % ( \
+                'Weekday (%s) has to be between 1 (Monday) and 7 (Sunday).' % ( \
                 clock_weekday))
         _request = bytearray([0x01, 0x10, 0x00, 0x07, 0x00, 0x02, 0x04])
         _request.append(clock_hour)
@@ -663,7 +663,7 @@ class Hysen2PipeFanCoilDevice(hysen):
                 period2_start_min))
         #Check if start period 2 precedes end period 2
         if (period2_start_hour > period2_end_hour) or \
-            ((period2_start_hour == self.period2_end_hour) and (period2_start_min >= period2_end_min)):
+            ((period2_start_hour == period2_end_hour) and (period2_start_min >= period2_end_min)):
             raise ValueError(
                 'period2 start (%s:%s) has to be before period2 end (%s:%s).' % ( \
                 period2_start_hour,
@@ -724,6 +724,8 @@ class Hysen2PipeFanCoilDevice(hysen):
     def get_device_status(self):
         if not self._authenticated:
             self._authenticated = self.auth()
+            # Re-read the firmware version after every (re)authentication.
+            self.fwversion = 0
         if self._authenticated:        
             if (self._sync_clock):
                 _dt = datetime.now()
@@ -738,7 +740,13 @@ class Hysen2PipeFanCoilDevice(hysen):
                             _dt.isoweekday())
                         self._is_sync_clock_done = True
             _request = bytearray([0x01, 0x03, 0x00, 0x00, 0x00, 0x10])
-            _response = self._send_request(_request)
+            try:
+                _response = self._send_request(_request)
+            except Exception:
+                # Session key may be stale (e.g. device rebooted): force a
+                # new auth() on the next call instead of failing forever.
+                self._authenticated = False
+                raise
             self.key_lock = (_response[3]>>4) & 1
             self.key_lock_type = _response[3] & 3
             self.valve_state = (_response[4]>>4) & 1
@@ -777,5 +785,8 @@ class Hysen2PipeFanCoilDevice(hysen):
             self.period2_end_hour = _response[29] & 0x1F
             self.period2_end_min = _response[30] & 0x3F
             self.time_valve_on = (_response[31] << 24) + (_response[32] << 16) + (_response[33] << 8) + _response[34]
-            self.fwversion = self.get_fwversion()
+            # The firmware version only changes after a reboot (which forces a
+            # re-auth), so read it once instead of on every poll.
+            if not self.fwversion:
+                self.fwversion = self.get_fwversion()
             
