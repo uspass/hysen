@@ -504,7 +504,7 @@ class Hysen2PipeFanCoilDevice(hysen):
                 clock_second))
         if (clock_weekday < HYSEN2PFC_WEEKDAY_MONDAY) or (clock_weekday > HYSEN2PFC_WEEKDAY_SUNDAY):
             raise ValueError(
-                'Weekday (%s) has to be between 1 (Monday) and 7 (Saturday).' % ( \
+                'Weekday (%s) has to be between 1 (Monday) and 7 (Sunday).' % ( \
                 clock_weekday))
         _request = bytearray([0x01, 0x10, 0x00, 0x07, 0x00, 0x02, 0x04])
         _request.append(clock_hour)
