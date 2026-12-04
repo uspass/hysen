@@ -20,7 +20,9 @@ jobs:
           python-version: "3.x"
       - name: Check version matches the release tag
         run: |
-          VERSION=$(python setup.py --version)
+          # Read the version without importing setuptools (not preinstalled on newer Pythons)
+          VERSION=$(grep -oP "^\s*version='\K[^']+" setup.py)
+          test -n "$VERSION"
           TAG="${GITHUB_REF_NAME#v}"
           echo "setup.py: $VERSION  tag: $TAG"
           test "$VERSION" = "$TAG"
