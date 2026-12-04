@@ -17,7 +17,7 @@ setup(
     url='http://github.com/uspass/hysen',
     packages=find_packages(),
     scripts=[],
-    install_requires=['broadlink>=0.18.0'],
+    install_requires=['broadlink>=0.18.0,<0.20'],
 
     classifiers=[
         'Programming Language :: Python :: 3',
