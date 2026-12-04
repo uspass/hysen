@@ -1097,6 +1097,8 @@ class HysenHeatingDevice(hysen):
     def get_device_status(self):
         if self._authenticated is False:
             self._authenticated = self.auth()
+            # Re-read the firmware version after every (re)authentication.
+            self.fwversion = 0
         if self._authenticated:             
             if (self._sync_clock):
                 _dt = datetime.now()
@@ -1169,5 +1171,8 @@ class HysenHeatingDevice(hysen):
             self.we_period2_temp = float(_response[46] / 2.0)
             self.unknown2 = _response[47]
             self.unknown3 = _response[48]
-            self.fwversion = self.get_fwversion()
+            # The firmware version only changes after a reboot (which forces a
+            # re-auth), so read it once instead of on every poll.
+            if not self.fwversion:
+                self.fwversion = self.get_fwversion()
 

@@ -724,6 +724,8 @@ class Hysen2PipeFanCoilDevice(hysen):
     def get_device_status(self):
         if not self._authenticated:
             self._authenticated = self.auth()
+            # Re-read the firmware version after every (re)authentication.
+            self.fwversion = 0
         if self._authenticated:        
             if (self._sync_clock):
                 _dt = datetime.now()
@@ -783,5 +785,8 @@ class Hysen2PipeFanCoilDevice(hysen):
             self.period2_end_hour = _response[29] & 0x1F
             self.period2_end_min = _response[30] & 0x3F
             self.time_valve_on = (_response[31] << 24) + (_response[32] << 16) + (_response[33] << 8) + _response[34]
-            self.fwversion = self.get_fwversion()
+            # The firmware version only changes after a reboot (which forces a
+            # re-auth), so read it once instead of on every poll.
+            if not self.fwversion:
+                self.fwversion = self.get_fwversion()
             
